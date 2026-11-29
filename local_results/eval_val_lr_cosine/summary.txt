@@ -1,0 +1,13 @@
+Checkpoint: weights_v2/score_latest.pth
+Split: val | slices: 30 | DiffDeuR: inr=grid grid_max_res=128, num_steps=1000, num_samples=3, {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.01, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05, 'inr_lr_schedule': 'cosine', 'inr_lr_min': 0.1} | texture fc=0.2
+Method                                  PSNR               SSIM              LPIPS  s/slice
+Low-Field input              25.562 +- 0.584   0.6841 +- 0.0164   0.3483 +- 0.0328      0.0
+DiffDeuR                     29.128 +- 0.658   0.8196 +- 0.0128   0.1740 +- 0.0199     41.5
+DiffDeuR+tex s=0.05 a=1.0    28.232 +- 0.645   0.7894 +- 0.0147   0.1029 +- 0.0131     43.6
+DiffDeuR+tex s=0.1 a=1.0     27.531 +- 0.653   0.7679 +- 0.0167   0.0953 +- 0.0115     44.5
+
+Posterior mean of the first k samples:
+Method                        k             PSNR               SSIM              LPIPS
+DiffDeuR                      1  28.915 +- 0.653   0.8143 +- 0.0130   0.1672 +- 0.0191
+DiffDeuR                      2  29.075 +- 0.655   0.8183 +- 0.0129   0.1718 +- 0.0196
+DiffDeuR                      3  29.128 +- 0.658   0.8196 +- 0.0128   0.1740 +- 0.0199

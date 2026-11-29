@@ -1,0 +1,6 @@
+Split: val | slices: 30 | DiffDeuR: num_freqs=7, num_steps=1000, {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05}
+Method                       PSNR               SSIM              LPIPS  s/slice
+Low-Field input   25.562 +- 0.584   0.6841 +- 0.0164                  -      0.0
+Bicubic+BM3D      25.990 +- 0.659   0.7428 +- 0.0217                  -      2.0
+DPS               27.127 +- 0.637   0.7509 +- 0.0140                  -     23.3
+DiffDeuR          28.504 +- 0.672   0.8075 +- 0.0152                  -     39.3

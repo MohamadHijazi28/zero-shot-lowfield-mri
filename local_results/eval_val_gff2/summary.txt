@@ -1,0 +1,5 @@
+Checkpoint: weights_v2/score_latest.pth
+Split: val | slices: 30 | DiffDeuR: inr=gaussff ff_scale=2.0, num_steps=1000, num_samples=1, {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05}
+Method                       PSNR               SSIM              LPIPS  s/slice
+Low-Field input   25.562 +- 0.584   0.6841 +- 0.0164   0.3483 +- 0.0328      0.0
+DiffDeuR          28.809 +- 0.658   0.8160 +- 0.0132   0.1887 +- 0.0197     46.0

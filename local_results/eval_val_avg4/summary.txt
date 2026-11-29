@@ -1,0 +1,16 @@
+Split: val | slices: 30 | DiffDeuR: num_freqs=7, num_steps=1000, num_samples=4, {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05}
+Method                       PSNR               SSIM              LPIPS  s/slice
+Low-Field input   25.562 +- 0.584   0.6841 +- 0.0164   0.3483 +- 0.0328      0.0
+DPS               28.545 +- 0.607   0.7978 +- 0.0119   0.1087 +- 0.0128    165.7
+DiffDeuR          28.865 +- 0.697   0.8203 +- 0.0149   0.2195 +- 0.0244    317.4
+
+Posterior mean of the first k samples:
+Method             k             PSNR               SSIM              LPIPS
+DPS                1  27.127 +- 0.637   0.7509 +- 0.0140   0.1004 +- 0.0086
+DPS                2  28.009 +- 0.620   0.7808 +- 0.0125   0.0972 +- 0.0099
+DPS                3  28.359 +- 0.614   0.7919 +- 0.0122   0.1028 +- 0.0119
+DPS                4  28.545 +- 0.607   0.7978 +- 0.0119   0.1087 +- 0.0128
+DiffDeuR           1  28.501 +- 0.672   0.8076 +- 0.0151   0.1840 +- 0.0218
+DiffDeuR           2  28.743 +- 0.684   0.8160 +- 0.0150   0.2043 +- 0.0233
+DiffDeuR           3  28.831 +- 0.697   0.8190 +- 0.0150   0.2136 +- 0.0242
+DiffDeuR           4  28.865 +- 0.697   0.8203 +- 0.0149   0.2195 +- 0.0244

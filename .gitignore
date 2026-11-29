@@ -1,0 +1,23 @@
+# Environment / IDE
+.venv/
+.idea/
+__pycache__/
+*.pyc
+
+# Data and model weights (large, kept outside git)
+ready_data/
+weights/
+weights_v2/
+*.pth
+*.pt
+*.npy
+*.npz
+
+# Tools and Office lock files
+runpodctl.exe
+~$*
+
+# Papers, reports and presentations (copyrighted / unpublished) - kept locally only
+*.pdf
+*.docx
+*.pptx

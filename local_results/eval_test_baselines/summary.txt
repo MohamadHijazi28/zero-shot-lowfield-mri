@@ -1,0 +1,7 @@
+Checkpoint: weights_v2/score_latest.pth
+Split: test | slices: 100 | DiffDeuR: inr=pe num_freqs=7, num_steps=1000, num_samples=1, {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05}
+Method                        PSNR               SSIM              LPIPS  s/slice
+Low-Field input    25.779 +- 0.994   0.6867 +- 0.0197   0.3457 +- 0.0399      0.0
+Bicubic+BM3D       26.254 +- 1.139   0.7512 +- 0.0259   0.3204 +- 0.0273      2.1
+DPS                27.304 +- 0.826   0.7523 +- 0.0175   0.1069 +- 0.0191     26.1
+DiffDeuR           28.755 +- 0.980   0.8109 +- 0.0185   0.1826 +- 0.0199     40.0

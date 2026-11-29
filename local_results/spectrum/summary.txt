@@ -1,0 +1,17 @@
+8 val slices | LF Nyquist = 0.25 cyc/px | measurement drops below the noise floor at ~0.215 cyc/px (above it, detail can only come from the prior)
+Per band: energy ratio to HF / coherence with HF / share of the total MSE
+
+Method                 PSNR |       low  0-0.125       |     mid  0.125-0.25      |      high 0.25-0.5+     
+------------------------------------------------------------------------------------------------------------
+LF input              25.69 | E 0.97 C  1.00 MSE  12% | E 0.16 C  0.81 MSE  40% | E 0.37 C -0.01 MSE  48%
+DPS                   27.26 | E 1.00 C  1.00 MSE   2% | E 1.08 C  0.86 MSE  32% | E 0.95 C  0.33 MSE  66%
+DiffDeuR PE           28.54 | E 1.00 C  1.00 MSE   5% | E 0.72 C  0.86 MSE  38% | E 0.25 C  0.40 MSE  57%
+DiffDeuR Grid k=1     28.72 | E 1.01 C  1.00 MSE   6% | E 0.92 C  0.87 MSE  38% | E 0.39 C  0.47 MSE  57%
+DiffDeuR Grid k=3     29.06 | E 1.01 C  1.00 MSE   5% | E 0.89 C  0.89 MSE  37% | E 0.34 C  0.49 MSE  58%
+
+PSNR if only the amount of detail changed (coherence kept): best possible / with HF-like detail (E=1)
+LF input             now  25.69 | best  27.03 | HF-like detail  25.20
+DPS                  now  27.26 | best  28.48 | HF-like detail  27.25
+DiffDeuR PE          now  28.54 | best  28.57 | HF-like detail  27.53
+DiffDeuR Grid k=1    now  28.72 | best  28.85 | HF-like detail  27.95
+DiffDeuR Grid k=3    now  29.06 | best  29.12 | HF-like detail  28.26

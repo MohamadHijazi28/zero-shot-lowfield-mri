@@ -1,0 +1,25 @@
+Patients with a 't2_tse_tra' series: 344 (DICOM: ../Prostate-MRI/prostatex)
+Square pixels in every series: True
+Patients with more than one 't2_tse_tra' series (later one overwrote the .npy): 79 -> ProstateX-0001, ProstateX-0010, ProstateX-0011, ProstateX-0019, ProstateX-0025, ProstateX-0031, ProstateX-0042, ProstateX-0052, ProstateX-0054, ProstateX-0061 ...
+Patients whose stored .npy shape does not match the DICOM matrix: 1 -> ProstateX-0123
+
+Original matrix and spacing (patients | FOV):
+  384x384 at 0.5000 mm -> FOV 192.0 mm  (281 patients)
+  320x320 at 0.5625 mm -> FOV 180.0 mm  (55 patients)
+  320x320 at 0.6000 mm -> FOV 192.0 mm  (4 patients)
+  640x640 at 0.3000 mm -> FOV 192.0 mm  (3 patients)
+  256x256 at 0.7031 mm -> FOV 180.0 mm  (1 patients)
+
+Effective pixel size after resizing to 256x256 (mm):
+  all patients:  min 0.703 | median 0.750 | max 0.750 | mean 0.742
+  val   (10): min 0.703 | median 0.750 | max 0.750 | mean 0.745
+  test  (25): min 0.703 | median 0.750 | max 0.750 | mean 0.742
+
+Frequencies in millimetres (period = 1 / frequency pixels; single detail = half a period):
+                                                      cyc/px  period px    period mm (median, range)  detail mm (median)
+texture mask starts                                    0.175       5.71         4.29 (4.02-4.29)                2.14
+texture cut-off f_c                                    0.200       5.00         3.75 (3.52-3.75)                1.88
+information limit (measured)                           0.215       4.65         3.49 (3.27-3.49)                1.74
+texture mask complete                                  0.225       4.44         3.33 (3.12-3.33)                1.67
+LF Nyquist / PE-INR finest frequency (7 octaves)       0.250       4.00         3.00 (2.81-3.00)                1.50
+HF Nyquist (finest representable detail)               0.500       2.00         1.50 (1.41-1.50)                0.75

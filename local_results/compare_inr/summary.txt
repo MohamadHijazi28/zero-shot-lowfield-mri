@@ -1,0 +1,11 @@
+8 val slices | settings (lr per variant): {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05}
+Variant                        PSNR               SSIM              LPIPS  s/slice
+GaussFF s=2         28.913 +- 0.724             0.8118             0.1913     45.6
+SIREN lr1e-4        28.885 +- 0.693             0.8065             0.2171     29.6
+Grid128 lr1e-3      28.781 +- 0.740             0.8045             0.1812     11.1
+Grid128 lr1e-2      28.767 +- 0.718             0.8029             0.1663     11.4
+GaussFF s=4         28.730 +- 0.718             0.8013             0.1759     45.6
+Grid64 lr1e-2       28.695 +- 0.730             0.8028             0.1802     11.6
+GaussFF s=8         28.670 +- 0.705             0.7971             0.1735     45.5
+SIREN lr3e-4        28.590 +- 0.687             0.7939             0.1703     29.7
+PE f7 (current)     28.584 +- 0.731             0.8014             0.1893     39.1
