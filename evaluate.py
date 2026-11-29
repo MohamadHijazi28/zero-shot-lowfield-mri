@@ -64,6 +64,10 @@ if __name__ == "__main__":
     parser.add_argument("--num_freqs", type=int, default=m.INR_NUM_FREQS, help="--inr pe only")
     parser.add_argument("--ff_scale", type=float, default=2.0, help="--inr gaussff only")
     parser.add_argument("--grid_max_res", type=int, default=128, help="--inr grid only")
+    parser.add_argument("--gs_num", type=int, default=4096, help="--inr gs only: number of Gaussians")
+    parser.add_argument("--gs_isotropic", action="store_true", help="--inr gs only: circular Gaussians")
+    parser.add_argument("--gs_init_lf", action="store_true",
+                        help="--inr gs only: start the Gaussian intensities from the LF image (before warm-up)")
     parser.add_argument("--lambda_base", type=float, default=m.DIFFDEUR_SETTINGS["lambda_base"])
     parser.add_argument("--sigma_start", default=str(m.DIFFDEUR_SETTINGS["sigma_start"]),
                         help="float, or 'none' for the paper's full schedule")
@@ -100,7 +104,9 @@ if __name__ == "__main__":
     if args.lr is None:
         args.lr = INR_DEFAULT_LR[args.inr]
     inr_desc = {"pe": f"num_freqs={args.num_freqs}", "gaussff": f"ff_scale={args.ff_scale}", "siren": "",
-                "grid": f"grid_max_res={args.grid_max_res}"}[args.inr]
+                "grid": f"grid_max_res={args.grid_max_res}",
+                "gs": f"gs_num={args.gs_num}{' isotropic' if args.gs_isotropic else ''}"
+                      f"{' init_lf' if args.gs_init_lf else ''}"}[args.inr]
     inr_desc = f"inr={args.inr} {inr_desc}".strip()
     diffdeur_settings = dict(m.DIFFDEUR_SETTINGS, lambda_base=args.lambda_base, inr_inner_iters=args.inr_inner_iters,
                              mc_weighting=args.mc_weighting, lr=args.lr, warmup_iters=args.warmup_iters,
@@ -152,9 +158,11 @@ if __name__ == "__main__":
                 elif method == "dps":
                     samples.append(run_dps(lf, score_net, forward_op, sigmas, zeta=args.dps_zeta))
                 else:
-                    samples.append(m.run_diffdeur(lf, score_net, build_inr(args.inr, args.num_freqs, args.ff_scale,
-                                                                            args.grid_max_res).to(DEVICE),
-                                                  forward_op, sigmas, DEVICE, **diffdeur_settings))
+                    inr = build_inr(args.inr, args.num_freqs, args.ff_scale, args.grid_max_res, args.gs_num,
+                                    args.gs_isotropic, init_image=lf if args.gs_init_lf else None).to(DEVICE)
+                    # clamp: the GS output is an unbounded sum (the MLP INRs end in a sigmoid)
+                    samples.append(m.run_diffdeur(lf, score_net, inr, forward_op, sigmas, DEVICE,
+                                                  **diffdeur_settings).clamp(0, 1))
             out = torch.stack(samples).mean(dim=0)
             outputs[method] = out
 

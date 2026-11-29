@@ -116,12 +116,14 @@ class MultiResGrid(nn.Module):
         return self.network(feats)
 
 
-INR_KINDS = ("pe", "gaussff", "siren", "grid")
-INR_DEFAULT_LR = {"pe": 1e-3, "gaussff": 1e-3, "siren": 1e-4, "grid": 1e-2}  # from compare_inr.py
+INR_KINDS = ("pe", "gaussff", "siren", "grid", "gs")
+INR_DEFAULT_LR = {"pe": 1e-3, "gaussff": 1e-3, "siren": 1e-4, "grid": 1e-2, "gs": 1e-2}  # from compare_inr.py
 
 
-def build_inr(kind="pe", num_freqs=7, ff_scale=2.0, grid_max_res=128):
-    """INR by name: 'pe' (INR_MLP, the original), 'gaussff', 'siren' or 'grid'."""
+def build_inr(kind="pe", num_freqs=7, ff_scale=2.0, grid_max_res=128, gs_num=4096, gs_isotropic=False,
+              init_image=None):
+    """INR by name: 'pe' (INR_MLP, the original), 'gaussff', 'siren', 'grid' or 'gs' (2D Gaussian splatting,
+    gaussian/gaussian_image.py; init_image optionally starts its intensities from the LF image)."""
     if kind == "pe":
         return INR_MLP(num_freqs=num_freqs)
     if kind == "gaussff":
@@ -130,6 +132,9 @@ def build_inr(kind="pe", num_freqs=7, ff_scale=2.0, grid_max_res=128):
         return SIREN()
     if kind == "grid":
         return MultiResGrid(max_res=grid_max_res)
+    if kind == "gs":
+        from gaussian.gaussian_image import GaussianImage
+        return GaussianImage(num_gaussians=gs_num, isotropic=gs_isotropic, init_image=init_image)
     raise ValueError(f"Unknown INR '{kind}'. Choose from {INR_KINDS}")
 
 
