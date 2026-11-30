@@ -88,11 +88,11 @@ class AnchoredGS:
         return img.view(B, 1, self.H, self.W)
 
     # ---- fitting
-    def fit(self, images, iters=1000, lr=3e-2, reg=0.0, checkpoints=(), hf=None):
+    def fit(self, images, iters=1000, lr=3e-2, reg=0.0, checkpoints=(), hf=None, p_init=None, tv=0.0):
         """Fits maps to (B, 1, H, W) images with Adam on MSE (+ reg * mean squared deviation of the raw shape
-        channels from the canonical start, which keeps unused Gaussians at their anchors and the maps smooth).
-        Returns (params, trace) with trace = [(iter, psnr per image (B,), psnr to hf per image or None)]."""
-        p = self.init_params(images).requires_grad_(True)
+        channels from the start, + tv * shape_tv). p_init: start (e.g. an encoder's output) instead of the
+        canonical start. Returns (params, trace) with trace = [(iter, psnr per image (B,), psnr to hf or None)]."""
+        p = (self.init_params(images) if p_init is None else p_init.detach().clone()).requires_grad_(True)
         p0 = p.detach().clone()
         opt = torch.optim.Adam([p], lr=lr)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, iters, eta_min=lr * 0.1)
@@ -103,6 +103,8 @@ class AnchoredGS:
             loss = F.mse_loss(out, images)
             if reg > 0:
                 loss = loss + reg * ((p[:, :5] - p0[:, :5]) ** 2).mean()
+            if tv > 0:
+                loss = loss + tv * shape_tv(p)
             loss.backward()
             opt.step()
             sched.step()
@@ -111,6 +113,23 @@ class AnchoredGS:
                     out = self.render(p)
                     trace.append((it, batch_psnr(out, images), batch_psnr(out, hf) if hf is not None else None))
         return p.detach(), trace
+
+
+def shape_tv(p):
+    """Mean |difference between neighbouring Gaussians| over the shape channels (offset, scale, correlation):
+    pulls each Gaussian towards its neighbours, so the maps become spatially coherent."""
+    s = p[:, :5]
+    return (s[..., 1:] - s[..., :-1]).abs().mean() + (s[..., 1:, :] - s[..., :-1, :]).abs().mean()
+
+
+def smoothness(p):
+    """Per channel: mean |neighbour difference| / std of the channel (~1.13 = spatially uncorrelated noise)."""
+    out = []
+    for c in range(p.shape[1]):
+        x = p[:, c]
+        diff = torch.cat([(x[:, :, 1:] - x[:, :, :-1]).abs().flatten(), (x[:, 1:] - x[:, :-1]).abs().flatten()])
+        out.append((diff.mean() / (x.std() + 1e-8)).item())
+    return out
 
 
 def batch_psnr(a, b):
