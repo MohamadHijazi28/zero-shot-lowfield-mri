@@ -23,13 +23,16 @@ import torch.nn as nn
 
 class GaussianImage(nn.Module):
     def __init__(self, H=256, W=256, num_gaussians=4096, isotropic=False, init="grid", init_image=None,
-                 sigma_max_factor=1.5, sigma_min=0.3, pos_step_px=10.0, angle_scale=5.0, seed=0):
+                 sigma_max_factor=1.5, sigma_min=0.3, pos_step_px=10.0, angle_scale=5.0, seed=0,
+                 learn_positions=True):
         """num_gaussians: N (rounded to a square lattice for init='grid').
         init: 'grid' (regular lattice) or 'random' (uniform positions).
         init_image: optional (H, W) or (1, 1, H, W) tensor; the intensities start so that the rendering
             approximates it (otherwise they start at 0 and the image is learned from scratch).
         sigma_max_factor: largest scale, as a multiple of the mean spacing between Gaussians.
-        pos_step_px: position change (pixels) per unit of the raw parameter, i.e. per lr=1 Adam step."""
+        pos_step_px: position change (pixels) per unit of the raw parameter, i.e. per lr=1 Adam step.
+        learn_positions: False keeps the centres fixed (only scale, angle and intensity are learned), which makes
+            the image closer to a linear function of the parameters, like the grid features of MultiResGrid."""
         super().__init__()
         self.H, self.W, self.isotropic = H, W, isotropic
         g = torch.Generator().manual_seed(seed)
@@ -54,7 +57,7 @@ class GaussianImage(nn.Module):
         # Initial scale: 0.6 x spacing, so neighbouring Gaussians overlap and the sum is smooth
         s0 = min(0.6 * spacing, self.sigma_max * 0.9)
         raw_s0 = math.log((s0 - sigma_min) / (self.sigma_max - s0))  # inverse of the sigmoid mapping below
-        self.mu_raw = nn.Parameter(mu / self.pos_step)
+        self.mu_raw = nn.Parameter(mu / self.pos_step, requires_grad=learn_positions)
         self.scale_raw = nn.Parameter(torch.full((n, 1 if isotropic else 2), raw_s0))
         self.theta_raw = nn.Parameter(torch.zeros(n), requires_grad=not isotropic)
         w0 = torch.zeros(n)
@@ -99,3 +102,34 @@ class GaussianImage(nn.Module):
         if coords.shape[-2] != self.H * self.W:
             raise ValueError(f"GaussianImage renders {self.H}x{self.W} pixels, got {coords.shape[-2]} coords")
         return self.render().view(1, -1, 1)
+
+
+class MultiScaleGaussianImage(nn.Module):
+    """Sum of several GaussianImage levels with increasing numbers of Gaussians (coarse -> fine), like the
+    resolution levels of MultiResGrid: the few large Gaussians carry the global structure, the many small ones
+    the detail. Each level has its own spacing and scale bound."""
+
+    def __init__(self, levels=(256, 1024, 4096, 16384), H=256, W=256, init_image=None, **kwargs):
+        super().__init__()
+        # Only the coarsest level starts from init_image, so the sum starts close to it
+        self.levels = nn.ModuleList([
+            GaussianImage(H, W, num_gaussians=n, init_image=init_image if i == 0 else None, **kwargs)
+            for i, n in enumerate(levels)
+        ])
+
+    def forward(self, coords):
+        return sum(level(coords) for level in self.levels)
+
+
+class GridPlusGaussians(nn.Module):
+    """MultiResGrid (structure) + a GaussianImage residual (fine detail). The Gaussian intensities start at 0, so
+    the model starts exactly as the grid and the Gaussians only add what the grid misses."""
+
+    def __init__(self, num_gaussians=8192, grid_max_res=128, H=256, W=256, **kwargs):
+        super().__init__()
+        from diffdeur_inr import MultiResGrid
+        self.grid = MultiResGrid(max_res=grid_max_res)
+        self.gaussians = GaussianImage(H, W, num_gaussians=num_gaussians, **kwargs)
+
+    def forward(self, coords):
+        return self.grid(coords) + self.gaussians(coords)

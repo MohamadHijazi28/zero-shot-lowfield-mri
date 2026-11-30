@@ -8,8 +8,9 @@ representation alone. Run the best variant afterwards with evaluate.py on 30 val
     python gaussian/compare_gs.py                      # all variants, 8 val slices
     python gaussian/compare_gs.py --only "16k,grid"    # variants whose name contains one of these
     python gaussian/compare_gs.py --list
+    python gaussian/compare_gs.py --round 2            # round 2: fixed positions, multi-scale, Grid + GS
 
-Writes local_results/compare_gs/{per_slice.csv, summary.txt, slice_00.png}.
+Writes local_results/compare_gs[_r2]/{per_slice.csv, summary.txt, slice_00.png}.
 """
 import os
 import sys
@@ -24,7 +25,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
 import main_diffdeur as m  # noqa: E402
 from diffdeur_inr import MultiResGrid  # noqa: E402
-from gaussian.gaussian_image import GaussianImage  # noqa: E402
+from gaussian.gaussian_image import GaussianImage, MultiScaleGaussianImage, GridPlusGaussians  # noqa: E402
 from evaluate import load_lpips  # noqa: E402
 
 OUT_DIR = "local_results/compare_gs"
@@ -40,6 +41,18 @@ VARIANTS = [
     ("GS 16k lr3e-3", lambda lf: GaussianImage(num_gaussians=16384), 3e-3),
     ("GS 8k lr1e-2 initLF", lambda lf: GaussianImage(num_gaussians=8192, init_image=lf), 1e-2),
 ]
+# Round 2: in round 1 every GS variant lost to the grid on 8/8 slices (-0.47 to -0.74 dB). These target the
+# suspected causes: the non-linear dependence on the positions (fixed positions), no coarse-to-fine structure
+# (multi-scale levels), or let the grid carry the structure and the Gaussians only the residual detail.
+VARIANTS_R2 = [
+    ("Grid128 (current)", lambda lf: MultiResGrid(max_res=128), 1e-2),
+    ("GS 8k fixed-pos", lambda lf: GaussianImage(num_gaussians=8192, learn_positions=False), 1e-2),
+    ("GS multiscale", lambda lf: MultiScaleGaussianImage((256, 1024, 4096, 16384)), 1e-2),
+    ("GS multiscale fixed-pos", lambda lf: MultiScaleGaussianImage((256, 1024, 4096, 16384),
+                                                                   learn_positions=False), 1e-2),
+    ("Grid + GS 8k", lambda lf: GridPlusGaussians(num_gaussians=8192), 1e-2),
+]
+ROUNDS = {1: VARIANTS, 2: VARIANTS_R2}
 SETTINGS = dict(m.DIFFDEUR_SETTINGS, inr_lr_schedule="cosine")
 
 if __name__ == "__main__":
@@ -47,8 +60,11 @@ if __name__ == "__main__":
     parser.add_argument("--num_slices", type=int, default=8)
     parser.add_argument("--only", default="", help="comma-separated substrings of variant names (case-insensitive)")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--round", type=int, default=1, choices=sorted(ROUNDS))
     args = parser.parse_args()
 
+    VARIANTS = ROUNDS[args.round]
+    OUT_DIR = OUT_DIR if args.round == 1 else f"{OUT_DIR}_r{args.round}"
     variants = VARIANTS
     if args.only:
         keys = [k.strip().lower() for k in args.only.split(",")]
