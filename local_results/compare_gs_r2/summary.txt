@@ -1,0 +1,11 @@
+8 val slices | K=1 | settings (lr per variant): {'inr_inner_iters': 10, 'sigma_start': 0.1, 'mc_weighting': 'diffpir', 'lambda_base': 5.0, 'lambda_max': 50.0, 'lr': 0.001, 'warmup_iters': 300, 'xi': 0.5, 'mu': 0.05, 'inr_lr_schedule': 'cosine', 'inr_lr_min': 0.1}
+Paired difference and wins are against 'Grid128 (current)' on the same slices and seeds
+Variant                   PSNR    SSIM   LPIPS  s/slice |  dPSNR  wins  dLPIPS
+Grid128 (current)       29.028  0.8103  0.1696     12.1 | +0.000  0/8  +0.0000
+GS 8k fixed-pos         28.138  0.7923  0.2047     18.6 | -0.890  0/8  +0.0351
+GS multiscale           28.389  0.7887  0.1627     61.2 | -0.639  0/8  -0.0069
+GS multiscale fixed-pos  28.687  0.8020  0.1809     48.1 | -0.341  0/8  +0.0113
+Grid + GS 8k            28.880  0.8047  0.1887     24.4 | -0.148  0/8  +0.0191
+
+Confirm the best GS variant ('Grid + GS 8k') on 30 val slices, against eval_val_k1_cosine (Grid, K=1, cosine: 28.91 dB / 0.814 / LPIPS 0.167):
+  python evaluate.py --methods lf,diffdeur --split val --num_slices 30 --inr gs --gs_num <N> --lr <lr> --inr_lr_schedule cosine --texture 0.05:1,0.1:1 --tag val_gs
