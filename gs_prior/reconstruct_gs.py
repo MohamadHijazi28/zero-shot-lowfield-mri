@@ -21,7 +21,8 @@ Also reported, on the same slices and LF noise as evaluate.py (torch.manual_seed
 Every comma-separated value of --sigma_start / --lam / --xi is a separate configuration (a sweep in one run).
 
     python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 0.5,1,2 --lam 0.3,1,3 --tag sweep1
-    python gs_prior/reconstruct_gs.py --num_slices 30 --sigma_start 1 --lam 1 --tag main
+    python gs_prior/reconstruct_gs.py --num_slices 30 --sigma_start 2 --lam 0.3 --tag main
+    python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 2 --lam 0.3 --steps 100,50 --inner 20,10         --radius full,7 --skip_no_prior --tag speed     # speed: steps x Adam iterations x rendering window
 
 Results: local_results/gs_recon_<tag>/{summary.txt, per_slice.csv, trace.csv, slice_XX.png}
 """
@@ -39,6 +40,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root
 from gs_prior.gs_maps import load_gs_prior, karras_sigmas  # noqa: E402
 from gs_prior.gs_autoencoder import GSAutoencoder  # noqa: E402
+from gs_prior.anchored_gs import AnchoredGS  # noqa: E402
 from diffdeur_physics import ForwardDegradation, LocalZeroShotDataset, split_by_patient, split_val_test  # noqa: E402
 from main_diffdeur import DATA_DIR, test_slice_indices, psnr, ssim  # noqa: E402
 from evaluate import load_lpips, mean_std  # noqa: E402
@@ -61,16 +63,29 @@ def data_step(z_init, z0, y, A, render, sigma_n, prior_w, iters, lr):
     return z.detach()
 
 
+def sync_time():
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    return time.time()
+
+
 def reconstruct(y, z_init, prior, render, A, sigma_n, sigma_start, lam, xi, steps, inner, lr, hf=None, trace=None,
-                sigma_min=0.01):
-    """GS-prior HQS reconstruction of a batch of LF images y (B, 1, H, W). Returns the rendered output."""
+                sigma_min=0.01, timing=None):
+    """GS-prior HQS reconstruction of a batch of LF images y (B, 1, H, W). Returns the rendered output.
+    timing: dict that accumulates the seconds spent in the prior (U-Net) and in the data steps (rendering)."""
     sigmas = karras_sigmas(sigma_start, sigma_min=sigma_min, steps=steps, device=y.device)
     z_t = z_init + sigma_start * torch.randn_like(z_init)
+    timing = timing if timing is not None else {}
     for i in range(steps):
         s, s_next = sigmas[i], sigmas[i + 1]
+        t0 = sync_time()
         with torch.no_grad():
             z0 = prior.denoise(z_t, s.expand(z_t.shape[0]))
+        t1 = sync_time()
         z0_hat = data_step(z0, z0, y, A, render, sigma_n, lam / s.item() ** 2, inner, lr)
+        t2 = sync_time()
+        timing["prior"] = timing.get("prior", 0.0) + t1 - t0
+        timing["data"] = timing.get("data", 0.0) + t2 - t1
         if trace is not None and hf is not None:
             with torch.no_grad():
                 trace.append({"step": i, "sigma": s.item(),
@@ -103,8 +118,11 @@ if __name__ == "__main__":
     parser.add_argument("--sigma_start", default="1.0", help="comma-separated; 'max' = pure noise from sigma_max")
     parser.add_argument("--lam", default="1.0", help="comma-separated prior weights (DiffPIR lambda)")
     parser.add_argument("--xi", default="0.5", help="comma-separated fractions of fresh noise when re-noising")
-    parser.add_argument("--steps", type=int, default=100, help="reverse steps")
-    parser.add_argument("--inner", type=int, default=20, help="Adam iterations of each data step")
+    parser.add_argument("--steps", default="100", help="comma-separated numbers of reverse steps")
+    parser.add_argument("--inner", default="20", help="comma-separated Adam iterations of each data step")
+    parser.add_argument("--radius", default="full",
+                        help="comma-separated rendering window half-widths in pixels ('full' = exact, 14 at G=96)")
+    parser.add_argument("--skip_no_prior", action="store_true", help="skip the no-prior baseline (saves time)")
     parser.add_argument("--inner_lr", type=float, default=2e-2)
     parser.add_argument("--tag", default="main")
     parser.add_argument("--num_figures", type=int, default=4)
@@ -122,7 +140,11 @@ if __name__ == "__main__":
     forward_op = ForwardDegradation(downsample_factor=2).to(DEVICE)
     A = lambda x: forward_op(x, add_noise=False)
     sigma_n = forward_op.noise_std
-    render = lambda z: renderer.render(norm.denormalize(z))
+    renderers = {r: (renderer if r == "full" else AnchoredGS(renderer.G, device=DEVICE, R=int(r)))
+                 for r in args.radius.split(",")}
+    render_full = lambda z: renderer.render(norm.denormalize(z))
+    make_render = lambda r: (lambda z: renderers[r].render(norm.denormalize(z)))
+    render = render_full
     print(f"Running on {DEVICE} | prior {args.prior} (epoch {ck['epoch']}) | AE {config['stats']['ae_ckpt']}")
     del ck
 
@@ -139,35 +161,56 @@ if __name__ == "__main__":
         names.append(dataset.files[idx])
     lf_all, hf_all = torch.stack(lfs).to(DEVICE), torch.stack(hfs).to(DEVICE)
 
-    configs = [(None if s == "max" else float(s), float(l), float(x)) for s, l, x in
-               itertools.product(args.sigma_start.split(","), args.lam.split(","), args.xi.split(","))]
-    outputs = {"lf": lf_all, "lf_encoder": [], "no_prior": []}
-    for s0, lam, xi in configs:
-        outputs[f"gs_prior s{s0 if s0 is not None else 'max'} lam{lam:g} xi{xi:g}"] = []
+    configs = [(None if s == "max" else float(s), float(l), float(x), int(st), int(it), r) for s, l, x, st, it, r in
+               itertools.product(args.sigma_start.split(","), args.lam.split(","), args.xi.split(","),
+                                 args.steps.split(","), args.inner.split(","), args.radius.split(","))]
+    first_steps, first_inner = int(args.steps.split(",")[0]), int(args.inner.split(",")[0])
+    outputs = {"lf": lf_all, "lf_encoder": []}
+    if not args.skip_no_prior:
+        outputs["no_prior"] = []
+    num_fixed = len(outputs)
+    config_keys = []
+    for s0, lam, xi, st, it, r in configs:
+        key = f"gs s{s0 if s0 is not None else 'max'} lam{lam:g} xi{xi:g} {st}x{it} R{r}"
+        config_keys.append(key)
+        outputs[key] = []
     times = {k: 0.0 for k in outputs}
+    split_times = {k: {} for k in config_keys}
     trace_rows = []
+
+    # Accuracy of the truncated rendering windows: render(z) with radius R vs the exact renderer, on the start maps
+    with torch.no_grad():
+        z_check = norm.normalize(ae.encode(lf_all[:args.batch]))
+        exact = render_full(z_check)
+        for r in renderers:
+            if r != "full":
+                err = batch_psnr(make_render(r)(z_check), exact).mean().item()
+                print(f"Rendering window R={r} ({(2 * int(r) + 1) ** 2} px per Gaussian vs "
+                      f"{(2 * renderer.R + 1) ** 2}): PSNR to the exact render {err:.1f} dB")
 
     for b in range(0, len(names), args.batch):
         y, hf = lf_all[b:b + args.batch], hf_all[b:b + args.batch]
         with torch.no_grad():
             z_init = norm.normalize(ae.encode(y))  # encoder of HF images applied to the LF slice
             outputs["lf_encoder"].append(render(z_init).clamp(0, 1))
-        t0 = time.time()
-        z_fit = data_step(z_init, z_init, y, A, render, sigma_n, 0.0, args.steps * args.inner, args.inner_lr)
-        with torch.no_grad():
-            outputs["no_prior"].append(render(z_fit).clamp(0, 1))
-        times["no_prior"] += time.time() - t0
-        for (s0, lam, xi), key in zip(configs, list(outputs)[3:]):
+        if not args.skip_no_prior:
+            t0 = sync_time()
+            z_fit = data_step(z_init, z_init, y, A, render, sigma_n, 0.0, first_steps * first_inner, args.inner_lr)
+            with torch.no_grad():
+                outputs["no_prior"].append(render(z_fit).clamp(0, 1))
+            times["no_prior"] += sync_time() - t0
+        for (s0, lam, xi, st, it, r), key in zip(configs, config_keys):
             torch.manual_seed(1000 + b)
-            t0 = time.time()
+            t0 = sync_time()
             trace = [] if b == 0 else None
-            out = reconstruct(y, z_init, prior, render, A, sigma_n, s0 if s0 is not None else config["sigma_max"],
-                              lam, xi, args.steps, args.inner, args.inner_lr, hf=hf, trace=trace)
-            times[key] += time.time() - t0
+            out = reconstruct(y, z_init, prior, make_render(r), A, sigma_n,
+                              s0 if s0 is not None else config["sigma_max"], lam, xi, st, it, args.inner_lr,
+                              hf=hf, trace=trace, timing=split_times[key])
+            times[key] += sync_time() - t0
             outputs[key].append(out)
             if trace:
                 trace_rows += [{"config": key, **r} for r in trace]
-            print(f"  slices {b}-{b + y.shape[0] - 1} | {key:<32} PSNR {batch_psnr(out, hf).mean():.2f} | "
+            print(f"  slices {b}-{b + y.shape[0] - 1} | {key:<40} PSNR {batch_psnr(out, hf).mean():.2f} | "
                   f"{time.time() - t0:.0f}s", flush=True)
     for k in outputs:
         if isinstance(outputs[k], list):
@@ -198,15 +241,21 @@ if __name__ == "__main__":
 
     methods = list(dict.fromkeys(r["method"] for r in rows))
     lines = [f"GS-prior zero-shot reconstruction | {args.split} | {len(names)} slices | prior {args.prior} | "
-             f"{args.steps} steps x {args.inner} Adam iters (lr {args.inner_lr})",
-             f"{'Method':<34} {'n':>3} {'PSNR':>15} {'SSIM':>17} {'LPIPS':>17} {'s/slice':>8}"]
+             f"Adam lr {args.inner_lr} | batch {args.batch} slices | {DEVICE}",
+             "gs <sigma_start> <lambda> <xi> <steps>x<Adam iters per step> R<rendering window half-width>",
+             f"{'Method':<42} {'n':>3} {'PSNR':>15} {'SSIM':>17} {'LPIPS':>17} {'s/slice':>8}"]
     for meth in methods:
         r = [x for x in rows if x["method"] == meth]
         ms = {k: mean_std([x[k] for x in r]) for k in ("psnr", "ssim", "lpips")}  # NaN (no lpips) dropped
         sec = times.get(meth, float("nan")) / len(names)
-        lines.append(f"{meth:<34} {len(r):>3} {ms['psnr'][0]:7.3f} +- {ms['psnr'][1]:5.3f} "
+        lines.append(f"{meth:<42} {len(r):>3} {ms['psnr'][0]:7.3f} +- {ms['psnr'][1]:5.3f} "
                      f"{ms['ssim'][0]:7.4f} +- {ms['ssim'][1]:6.4f} {ms['lpips'][0]:7.4f} +- {ms['lpips'][1]:6.4f} "
                      f"{sec:8.1f}")
+    lines += ["", "Time per slice (amortised over the batch): prior (U-Net) vs data steps (rendering + A + Adam)"]
+    for key in config_keys:
+        t = split_times[key]
+        lines.append(f"{key:<42} total {times[key] / len(names):6.2f} s | prior {t.get('prior', 0) / len(names):6.2f} s"
+                     f" | data steps {t.get('data', 0) / len(names):6.2f} s")
     if dd and any(n in dd for n in names):
         lines.append("")
         for meth in methods[2:]:

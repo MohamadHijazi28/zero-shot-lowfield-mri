@@ -29,12 +29,15 @@ RHO_MAX = 0.95
 class AnchoredGS:
     """Renderer for a fixed image size and lattice size; holds no learnable state."""
 
-    def __init__(self, G=64, H=256, W=256, device="cpu"):
+    def __init__(self, G=64, H=256, W=256, device="cpu", R=None):
+        """R: half-width of the rendering window in pixels. Default: 3 x the largest possible standard deviation
+        (exact for every valid map). A smaller R is much faster and is exact up to the truncated tails of the
+        (rare) large Gaussians: the window has (2R + 1)^2 pixels per Gaussian."""
         self.G, self.H, self.W = G, H, W
         self.cell = H / G
         self.sigma_max = SIGMA_MAX_CELLS * self.cell
         # Largest standard deviation along any direction: sigma_max * sqrt(1 + rho_max)
-        self.R = math.ceil(3 * self.sigma_max * math.sqrt(1 + RHO_MAX))
+        self.R = R if R is not None else math.ceil(3 * self.sigma_max * math.sqrt(1 + RHO_MAX))
         ys = (torch.arange(G) + 0.5) * H / G - 0.5
         xs = (torch.arange(G) + 0.5) * W / G - 0.5
         yy, xx = torch.meshgrid(ys, xs, indexing="ij")
