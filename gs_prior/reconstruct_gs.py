@@ -22,9 +22,13 @@ Every comma-separated value of --sigma_start / --lam / --xi is a separate config
 
     python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 0.5,1,2 --lam 0.3,1,3 --tag sweep1
     python gs_prior/reconstruct_gs.py --num_slices 30 --sigma_start 2 --lam 0.3 --tag main
-    python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 2 --lam 0.3 --steps 100,50 --inner 20,10         --radius full,7 --skip_no_prior --tag speed     # speed: steps x Adam iterations x rendering window
+    # speed: steps x Adam iterations x rendering window
+    python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 2 --lam 0.3 --steps 100,50 --inner 20,10 --radius full,7 --skip_no_prior --tag speed
+    # + uncertainty: per-pixel std over 4 samples of the first batch (where the samples disagree, the detail is
+    #   not determined by the LF data, i.e. invented by the prior)
+    python gs_prior/reconstruct_gs.py --num_slices 8 --sigma_start 2,4,8,max --lam 0.1,0.3 --xi 0.5,0.3 --radius 5 --skip_no_prior --uncertainty 4 --tag sweep2
 
-Results: local_results/gs_recon_<tag>/{summary.txt, per_slice.csv, trace.csv, slice_XX.png}
+Results: local_results/gs_recon_<tag>/{summary.txt, per_slice.csv, trace.csv, slice_XX.png, uncertainty_XX.png}
 """
 import os
 import sys
@@ -126,6 +130,9 @@ if __name__ == "__main__":
     parser.add_argument("--inner_lr", type=float, default=2e-2)
     parser.add_argument("--tag", default="main")
     parser.add_argument("--num_figures", type=int, default=4)
+    parser.add_argument("--uncertainty", type=int, default=0,
+                        help="K >= 2: K samples per slice of the first batch (other seeds) -> per-pixel std map. "
+                             "Diagnostic only: the reported output stays the first (single) sample")
     args = parser.parse_args()
 
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -177,6 +184,7 @@ if __name__ == "__main__":
     times = {k: 0.0 for k in outputs}
     split_times = {k: {} for k in config_keys}
     trace_rows = []
+    unc = {}  # config -> (per-pixel std over the samples, |error| of the first sample), first batch only
 
     # Accuracy of the truncated rendering windows: render(z) with radius R vs the exact renderer, on the start maps
     with torch.no_grad():
@@ -212,6 +220,14 @@ if __name__ == "__main__":
                 trace_rows += [{"config": key, **r} for r in trace]
             print(f"  slices {b}-{b + y.shape[0] - 1} | {key:<40} PSNR {batch_psnr(out, hf).mean():.2f} | "
                   f"{time.time() - t0:.0f}s", flush=True)
+            if b == 0 and args.uncertainty > 1:
+                samples = [out]
+                for k in range(1, args.uncertainty):
+                    torch.manual_seed(5000 + 100 * k)
+                    samples.append(reconstruct(y, z_init, prior, make_render(r), A, sigma_n,
+                                               s0 if s0 is not None else config["sigma_max"], lam, xi, st, it,
+                                               args.inner_lr))
+                unc[key] = (torch.stack(samples).std(dim=0), (out - hf).abs())
     for k in outputs:
         if isinstance(outputs[k], list):
             outputs[k] = torch.cat(outputs[k])
@@ -264,6 +280,17 @@ if __name__ == "__main__":
             wins = sum(next(x["psnr"] for x in rows if x["slice"] == n and x["method"] == meth) > float(dd[n]["psnr"])
                        for n in names if n in dd)
             lines.append(f"{meth}: higher PSNR than DiffDeuR on {wins}/{sum(n in dd for n in names)} slices")
+    if unc:
+        n_unc = next(iter(unc.values()))[0].shape[0]
+        lines += ["", f"Uncertainty ({args.uncertainty} samples per slice, first {n_unc} slices): mean per-pixel std "
+                      "between the samples (whole image / prostate crop), mean |error| of sample 1, and the "
+                      "correlation between the std map and the |error| map (does the disagreement show where the "
+                      "errors are?)"]
+        for key, (sd, err) in unc.items():
+            corr = torch.stack([torch.corrcoef(torch.stack([a.flatten(), e.flatten()]))[0, 1]
+                                for a, e in zip(sd, err)]).mean().item()
+            lines.append(f"{key:<42} std {sd.mean():.4f} | crop {sd[..., CROP[0], CROP[1]].mean():.4f} | "
+                         f"|error| {err.mean():.4f} | corr(std, |error|) {corr:.2f}")
     summary = "\n".join(lines)
     print("\n" + summary)
     with open(f"{out_dir}/summary.txt", "w") as f:
@@ -285,4 +312,24 @@ if __name__ == "__main__":
         plt.tight_layout()
         plt.savefig(f"{out_dir}/slice_{i:02d}.png", dpi=90, bbox_inches="tight")
         plt.close(fig)
-    print(f"Saved {out_dir}/summary.txt, per_slice.csv, trace.csv and slice_XX.png")
+    # ---- uncertainty figures (prostate crop): a row per configuration: output | std map | |error| map | HF
+    if unc:
+        n_fig = min(args.num_figures, next(iter(unc.values()))[0].shape[0])
+        vmax = max(torch.quantile(sd[:n_fig, 0][:, CROP[0], CROP[1]].flatten().float(), 0.995).item()
+                   for sd, _ in unc.values())
+        for i in range(n_fig):
+            fig, axes = plt.subplots(len(unc), 4, figsize=(10, 2.6 * len(unc)), squeeze=False)
+            for row, (key, (sd, err)) in enumerate(unc.items()):
+                panels = [(outputs[key][i, 0], "gray", 1, key), (sd[i, 0], "magma", vmax, "std between samples"),
+                          (err[i, 0], "magma", 3 * vmax, "|sample - HF| (3x colour scale)"),
+                          (hf_all[i, 0], "gray", 1, "High-Field")]
+                for col, (img, cmap, vm, title) in enumerate(panels):
+                    axes[row, col].imshow(img[CROP].cpu().numpy(), cmap=cmap, vmin=0, vmax=vm)
+                    axes[row, col].set_title(title, fontsize=7)
+            for ax in axes.flat:
+                ax.axis("off")
+            plt.tight_layout()
+            plt.savefig(f"{out_dir}/uncertainty_{i:02d}.png", dpi=80, bbox_inches="tight")
+            plt.close(fig)
+    print(f"Saved {out_dir}/summary.txt, per_slice.csv, trace.csv, slice_XX.png"
+          + (" and uncertainty_XX.png" if unc else ""))
